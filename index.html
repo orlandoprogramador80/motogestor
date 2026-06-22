@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MotoFlux - Gerenciador Mototáxi</title>
+    <!-- Tailwind CSS para um design moderno e limpo -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Biblioteca para geração do PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800">
+
+    <div class="max-w-4xl mx-auto p-4 sm:p-6">
+        <!-- Cabeçalho -->
+        <header class="flex justify-between items-center mb-6 bg-amber-500 p-4 rounded-2xl shadow-md text-white">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight">MotoFlux</h1>
+                <p class="text-xs opacity-90">Controle de Caixa para Mototaxistas</p>
+            </div>
+            <button onclick="gerarPDF()" class="bg-white text-amber-600 font-semibold py-2 px-4 rounded-xl shadow hover:bg-gray-50 transition text-sm flex items-center gap-2">
+                📂 Exportar PDF
+            </button>
+        </header>
+
+        <!-- Painel de Saldos -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-green-500">
+                <span class="text-xs text-gray-500 font-medium uppercase">Entradas (Corridas)</span>
+                <p id="total-entradas" class="text-xl font-bold text-green-600">R$ 0,00</p>
+            </div>
+            <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-red-500">
+                <span class="text-xs text-gray-500 font-medium uppercase">Combustível & Gastos</span>
+                <p id="total-saidas" class="text-xl font-bold text-red-600">R$ 0,00</p>
+            </div>
+            <div class="bg-white p-4 rounded-2xl shadow-sm border-l-4 border-amber-500">
+                <span class="text-xs text-gray-500 font-medium uppercase">Saldo Líquido</span>
+                <p id="saldo-total" class="text-xl font-bold text-gray-800">R$ 0,00</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Formulário de Entrada -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm h-fit">
+                <h2 class="text-lg font-bold mb-4 text-gray-700">Novo Lançamento</h2>
+                <form id="finance-form" onsubmit="adicionarLancamento(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Descrição</label>
+                        <input type="text" id="desc" placeholder="Ex: Corrida Centro, Posto Trevo" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-amber-500 text-sm" required>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Valor (R$)</label>
+                        <input type="number" step="0.01" id="valor" placeholder="0,00" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-amber-500 text-sm" required>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Tipo</label>
+                        <select id="tipo" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-amber-500 text-sm">
+                            <option value="entrada">Entrada (+)</option>
+                            <option value="saida">Saída (-)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Categoria</label>
+                        <select id="categoria" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-amber-500 text-sm">
+                            <option value="Corrida">Corrida</option>
+                            <option value="Gasolina">Gasolina</option>
+                            <option value="Manutenção">Manutenção</option>
+                            <option value="Outros">Outros</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl transition text-sm shadow-md shadow-amber-500/20">
+                        Gravar Registro
+                    </button>
+                </form>
+            </div>
+
+            <!-- Histórico/Tabela -->
+            <div class="md:col-span-2 bg-white p-5 rounded-2xl shadow-sm">
+                <h2 class="text-lg font-bold mb-4 text-gray-700">Fluxo do Dia / Histórico</h2>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead>
+                            <tr class="border-b border-gray-100 text-gray-400 text-xs uppercase tracking-wider">
+                                <th class="pb-3 font-semibold">Descrição</th>
+                                <th class="pb-3 font-semibold">Cat.</th>
+                                <th class="pb-3 font-semibold text-right">Valor</th>
+                                <th class="pb-3 text-center font-semibold">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabela-corpo" class="divide-y divide-gray-55">
+                            <!-- Inserido via JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Array principal de dados (salva automaticamente no navegador)
+        let lancamentos = JSON.parse(localStorage.getItem('moto_flux_dados')) || [];
+
+        function atualizarInterface() {
+            const corpo = document.getElementById('tabela-corpo');
+            corpo.innerHTML = '';
+
+            let entradas = 0;
+            let saidas = 0;
+
+            lancamentos.forEach((item, index) => {
+                if (item.tipo === 'entrada') entradas += item.valor;
+                if (item.tipo === 'saida') saidas += item.valor;
+
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-gray-50 transition-colors";
+                tr.innerHTML = `
+                    <td class="py-3 font-medium text-gray-800">${item.desc}</td>
+                    <td class="py-3"><span class="px-2 py-0.5 text-xs rounded-md bg-gray-100 text-gray-600">${item.categoria}</span></td>
+                    <td class="py-3 text-right font-semibold ${item.tipo === 'entrada' ? 'text-green-600' : 'text-red-500'}">
+                        ${item.tipo === 'entrada' ? '+' : '-'} R$ ${item.valor.toFixed(2)}
+                    </td>
+                    <td class="py-3 text-center">
+                        <button onclick="removerLancamento(${index})" class="text-gray-400 hover:text-red-500 font-bold px-2 text-xs">✕</button>
+                    </td>
+                `;
+                corpo.appendChild(tr);
+            });
+
+            const saldo = entradas - saidas;
+
+            document.getElementById('total-entradas').innerText = `R$ ${entradas.toFixed(2)}`;
+            document.getElementById('total-saidas').innerText = `R$ ${saidas.toFixed(2)}`;
+            document.getElementById('saldo-total').innerText = `R$ ${saldo.toFixed(2)}`;
+            
+            // Altera cor do saldo se tiver negativo
+            document.getElementById('saldo-total').className = `text-xl font-bold ${saldo >= 0 ? 'text-gray-800' : 'text-red-600'}`;
+
+            // Salva no LocalStorage
+            localStorage.setItem('moto_flux_dados', JSON.stringify(lancamentos));
+        }
+
+        function adicionarLancamento(e) {
+            e.preventDefault();
+            const desc = document.getElementById('desc').value;
+            const valor = parseFloat(document.getElementById('valor').value);
+            const tipo = document.getElementById('tipo').value;
+            const categoria = document.getElementById('categoria').value;
+
+            lancamentos.push({ desc, valor, tipo, categoria });
+            atualizarInterface();
+
+            document.getElementById('finance-form').reset();
+            document.getElementById('desc').focus();
+        }
+
+        function removerLancamento(index) {
+            lancamentos.splice(index, 1);
+            atualizarInterface();
+        }
+
+        function gerarPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            doc.setFont("Helvetica", "bold");
+            doc.setFontSize(18);
+            doc.text("MotoFlux - Relatório de Movimentação", 14, 20);
+
+            doc.setFontSize(10);
+            doc.setFont("Helvetica", "normal");
+            doc.text(`Gerado em: ${new Date().toLocaleDateString('pt-BR')}`, 14, 26);
+            doc.line(14, 28, 196, 28);
+
+            let y = 40;
+            doc.setFont("Helvetica", "bold");
+            doc.text("Descrição", 14, y);
+            doc.text("Categoria", 80, y);
+            doc.text("Valor (R$)", 160, y);
+            doc.line(14, y+2, 196, y+2);
+            y += 10;
+
+            doc.setFont("Helvetica", "normal");
+            let totalEntradas = 0;
+            let totalSaidas = 0;
+
+            lancamentos.forEach(item => {
+                doc.text(item.desc, 14, y);
+                doc.text(item.categoria, 80, y);
+                const sinal = item.tipo === 'entrada' ? '+' : '-';
+                doc.text(`${sinal} ${item.valor.toFixed(2)}`, 160, y);
+                
+                if(item.tipo === 'entrada') totalEntradas += item.valor;
+                else totalSaidas += item.valor;
+                
+                y += 8;
+            });
+
+            y += 5;
+            doc.line(14, y, 196, y);
+            y += 10;
+            doc.setFont("Helvetica", "bold");
+            doc.text(`Total Entradas: R$ ${totalEntradas.toFixed(2)}`, 14, y);
+            y += 6;
+            doc.text(`Total Gastos/Combustível: R$ ${totalSaidas.toFixed(2)}`, 14, y);
+            y += 6;
+            doc.text(`Saldo Líquido: R$ ${(totalEntradas - totalSaidas).toFixed(2)}`, 14, y);
+
+            doc.save(`fechamento_motoflux_${new Date().toISOString().slice(0,10)}.pdf`);
+        }
+
+        // Inicializa a tela carregando os dados salvos
+        atualizarInterface();
+    </script>
+</body>
+</html>
